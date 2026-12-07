@@ -93,13 +93,21 @@
   }
 
   // Heuristic: does this Latin-looking text look like Krutidev-typed Hindi?
+  // Krutidev uses 'k' for the very common ा matra, usually right after a consonant key (dk, jk, ;k …),
+  // and punctuation keys (; ' [ ] Z) inside words. English rarely does either.
+  const ENG = /\b(the|and|of|to|in|is|for|on|with|by|at|from|this|that|are|was|be|as|or|an|it|no|not|date|dated|ref|page|total|name|office|order|subject|division|forest|range|beat|sir|madam|dear|yours|copy|letter|report)\b/gi;
+  const KR2 = /(dk|jk|rk|uk|yk|lk|ok|ek|ik|xk|tk|Hk|Fk|'k|"k|;k|\[k|kj|kd|ks|kS|f[dnybpxjvhcmk]|ds|esa|gS|dh|us|ij|vk|[a-z]Z|kZ|h;|k;)/g;
+  const EN2 = /(th|he|er|ng|ee|oo|ou|ea|st|ch|sh|wh|ck|ll|ss|tt|ar|re|or|ma|ing|ion|tion)/gi;
   function looksKruti(text) {
     if (!text || /[ऀ-ॿ]/.test(text)) return false;
-    const t = text.replace(/\s+/g, '');
-    if (t.length < 6) return false;
-    const markers = (t.match(/[kfsSqwh;Z]/g) || []).length;
-    const hits = (t.match(/(dk|jk|ks|fd|ds|esa|gS|vkSj|ugha|fy|dh|us|vk)/g) || []).length;
-    return hits >= 2 && markers / t.length > 0.18;
+    const t = text.trim(); if (!t) return false;
+    const letters = (t.match(/[A-Za-z]/g) || []).length; if (letters < 2) return false;
+    const words = t.split(/\s+/).filter(Boolean).length;
+    const eng = (t.match(ENG) || []).length;
+    if (eng && eng >= Math.max(1, words * 0.2)) return false;
+    const kr = (t.match(KR2) || []).length, en = (t.match(EN2) || []).length;
+    if (letters <= 6) return kr >= 1 && en === 0;
+    return kr >= 2 && kr >= en * 1.5;
   }
 
   window.Kruti = { toUnicode: krutiToUnicode, fromUnicode: unicodeToKruti, looksKruti, isKrutiFont: n => /kruti|devlys|kurti/i.test(n || '') };

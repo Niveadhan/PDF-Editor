@@ -1,7 +1,10 @@
 /* Office documents: open .docx .doc .odt .rtf .txt | .xlsx .xls .xlsm .xlsb .ods .csv | .pptx .ppt .odp, view, edit, convert to PDF */
 (function () {
-  const $ = s => document.querySelector(s);
-  const O = { name: '', ext: '', kind: '', buf: null, wb: null, sheet: 0, editing: false, kruti: false, text: '' };
+  const $ = (s, r = document) => r.querySelector(s);
+  const $$ = s => [...document.querySelectorAll(s)];
+  const O = { name: '', ext: '', kind: '', buf: null, wb: null, sheet: 0, editing: false, kmode: 'auto', kcount: 0, text: '' };
+  const T = (a, b) => (window.T ? window.T(a, b) : a);
+  const convText = (t, mode) => mode === 'all' ? Kruti.toUnicode(t) : mode === 'auto' ? t.split('\n').map(l => Kruti.looksKruti(l) ? Kruti.toUnicode(l) : l).join('\n') : t;
   const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const u8 = c => c instanceof Uint8Array ? c : Uint8Array.from(c || []);
   const kid = (el, n) => el ? [...el.children].find(c => c.nodeName === n) || null : null;
@@ -18,7 +21,7 @@
   async function open(file) {
     const U = window.U;
     O.name = file.name; O.ext = (file.name.split('.').pop() || '').toLowerCase();
-    O.kind = KIND[O.ext]; O.buf = await file.arrayBuffer(); O.editing = false; O.kruti = false; O.sheet = 0; O.wb = null;
+    O.kind = KIND[O.ext]; O.buf = await file.arrayBuffer(); O.editing = false; O.kmode = 'auto'; O.kcount = 0; O.sheet = 0; O.wb = null;
     if (!O.kind) throw new Error('This file type is not supported');
     U.show('office');
     $('#oName').textContent = O.name;
@@ -33,51 +36,65 @@
     const U = window.U, view = $('#docView');
     $('#oTabs').hidden = true;
     view.innerHTML = '';
-    let info = '';
+    let info = ''; O.kcount = 0;
+    const kNote = n => n ? ' · ' + T(`Krutidev shown as Hindi (${n})`, `कृतिदेव हिंदी में दिखाया गया (${n})`) : '';
     if (O.kind === 'docx') {
       await U.need('mammoth', 'jszip');
-      const r = await krutiDocx(O.buf, O.kruti);
-      O.converted = r;
+      const r = await krutiDocx(O.buf, O.kmode);
+      O.converted = r; O.kcount = r.count;
       const res = await mammoth.convertToHtml({ arrayBuffer: r.buf.slice(0) }, {
         convertImage: mammoth.images.imgElement(img => img.read('base64').then(d => ({ src: 'data:' + img.contentType + ';base64,' + d })))
       });
       view.innerHTML = '<div class="docpage">' + res.value + '</div>';
-      info = r.found ? (O.kruti ? `Krutidev text converted to Unicode (${r.count} runs)` : 'Krutidev text found — tap Kruti→Unicode') : 'Word document';
-      if (r.found && !O.kruti) { O.kruti = true; return render(); }
-      $('#oSaveSrc').hidden = !(O.kruti && r.count);
-      $('#oSaveSrcLbl').textContent = 'Unicode .docx';
+      info = T('Word document', 'Word दस्तावेज़') + kNote(r.count);
     } else if (['doc', 'odt', 'rtf', 'txt'].includes(O.kind)) {
       let text = '';
-      if (O.kind === 'doc') { await U.need('xlsx'); text = docText(new Uint8Array(O.buf)); info = 'Word 97-2003 · text and paragraphs'; }
-      else if (O.kind === 'odt') { await U.need('jszip'); text = await odfText(O.buf); info = 'OpenDocument text'; }
-      else if (O.kind === 'rtf') { text = rtfText(new TextDecoder('latin1').decode(O.buf)); info = 'Rich text'; }
-      else { text = new TextDecoder().decode(O.buf); info = 'Plain text'; }
-      if (O.kruti) text = Kruti.toUnicode(text);
-      O.text = text;
-      view.innerHTML = '<div class="docpage">' + text.split(/\n/).map(p => p.trim() ? '<p>' + esc(p).replace(/\t/g, ' &nbsp; ') + '</p>' : '<p>&nbsp;</p>').join('') + '</div>';
-      if (!O.kruti && Kruti.looksKruti(text.slice(0, 4000))) info += ' · looks like Krutidev — tap Kruti→Unicode';
+      if (O.kind === 'doc') { await U.need('xlsx'); text = docText(new Uint8Array(O.buf)); info = T('Word 97-2003 · text and paragraphs', 'Word 97-2003 · पाठ और अनुच्छेद'); }
+      else if (O.kind === 'odt') { await U.need('jszip'); text = await odfText(O.buf); info = 'OpenDocument'; }
+      else if (O.kind === 'rtf') { text = rtfText(new TextDecoder('latin1').decode(O.buf)); info = 'RTF'; }
+      else { text = new TextDecoder().decode(O.buf); info = T('Plain text', 'सादा पाठ'); }
+      const conv = convText(text, O.kmode); O.kcount = conv === text ? 0 : conv.split('\n').filter((l, k) => l !== text.split('\n')[k]).length;
+      O.text = conv;
+      view.innerHTML = '<div class="docpage">' + conv.split(/\n/).map(p => p.trim() ? '<p>' + esc(p).replace(/\t/g, ' &nbsp; ') + '</p>' : '<p>&nbsp;</p>').join('') + '</div>';
+      info += kNote(O.kcount);
     } else if (O.kind === 'sheet') {
       await U.need('xlsx');
-      if (!O.wb) O.wb = XLSX.read(O.buf, { type: 'array', cellDates: true, dense: false });
+      if (!O.wb) { O.wb = XLSX.read(O.buf, { type: 'array', cellDates: true, dense: false }); if (O.kmode !== 'off') O.kcount = krutiCells(O.wb, null, 'auto'); }
       renderSheet();
-      info = O.wb.SheetNames.length + ' sheet' + (O.wb.SheetNames.length > 1 ? 's' : '');
-      $('#oSaveSrc').hidden = !O.editing && !O.kruti;
-      $('#oSaveSrcLbl').textContent = 'Save .' + (O.ext === 'csv' ? 'csv' : O.ext === 'ods' ? 'ods' : 'xlsx');
+      info = O.wb.SheetNames.length + ' ' + T(O.wb.SheetNames.length > 1 ? 'sheets' : 'sheet', 'शीट') + kNote(O.kcount);
     } else if (O.kind === 'pptx') {
       await U.need('jszip');
-      const n = await renderPptx(O.buf, view, O.kruti);
-      info = n + ' slide' + (n === 1 ? '' : 's');
+      const n = await renderPptx(O.buf, view, O.kmode);
+      info = n + ' ' + T(n === 1 ? 'slide' : 'slides', 'स्लाइड') + kNote(O.kcount);
       fitSlides();
     } else if (O.kind === 'ppt' || O.kind === 'odp') {
       let slides;
-      if (O.kind === 'ppt') { await U.need('xlsx'); slides = pptText(new Uint8Array(O.buf)); info = 'PowerPoint 97-2003 · text of each slide'; }
-      else { await U.need('jszip'); slides = await odpText(O.buf); info = 'OpenDocument slides · text'; }
-      if (O.kruti) slides = slides.map(s => s.map(t => Kruti.toUnicode(t)));
-      view.innerHTML = slides.map((s, i) => `<div class="slidebox"><div class="slide" style="width:960px;height:540px;padding:40px 56px"><p style="color:#888;font-size:14px;margin:0 0 10px">Slide ${i + 1}</p>${s.map((t, k) => `<p style="margin:0 0 12px;font-size:${k ? 24 : 36}px;font-weight:${k ? 400 : 700};font-family:'Noto Sans Devanagari',sans-serif">${esc(t)}</p>`).join('')}</div></div>`).join('') || '<div class="docpage"><p>' + T('No slide text found in this file.','इस फ़ाइल में स्लाइड पाठ नहीं मिला।') + '</p></div>';
+      if (O.kind === 'ppt') { await U.need('xlsx'); slides = pptText(new Uint8Array(O.buf)); info = T('PowerPoint 97-2003 · text of each slide', 'PowerPoint 97-2003 · हर स्लाइड का पाठ'); }
+      else { await U.need('jszip'); slides = await odpText(O.buf); info = 'OpenDocument'; }
+      slides = slides.map(s => s.map(t => { const c = convText(t, O.kmode); if (c !== t) O.kcount++; return c; }));
+      info += kNote(O.kcount);
+      view.innerHTML = slides.map((s, i) => `<div class="slidebox"><div class="slide" style="width:960px;height:540px;padding:40px 56px"><p style="color:#888;font-size:14px;margin:0 0 10px">${T('Slide', 'स्लाइड')} ${i + 1}</p>${s.map((t, k) => `<p style="margin:0 0 12px;font-size:${k ? 24 : 36}px;font-weight:${k ? 400 : 700};font-family:'Noto Sans Devanagari',sans-serif">${esc(t)}</p>`).join('')}</div></div>`).join('') || '<div class="docpage"><p>' + T('No slide text found in this file.','इस फ़ाइल में स्लाइड पाठ नहीं मिला।') + '</p></div>';
       fitSlides();
     }
     $('#oInfo').textContent = info;
-    $('#oKruti').classList.toggle('primary', O.kruti);
+    $('#oKruti').classList.toggle('primary', O.kcount > 0 || O.kmode === 'all');
+    $('#oSaveSrc').hidden = !(O.kcount > 0 || O.editing);
+    $('#oSaveSrcLbl').textContent = O.kind === 'sheet' ? T('Save', 'सहेजें') + ' .' + (O.ext === 'csv' ? 'csv' : O.ext === 'ods' ? 'ods' : 'xlsx') : O.kind === 'docx' ? T('Hindi .docx', 'हिंदी .docx') : T('Hindi text', 'हिंदी पाठ');
+  }
+
+  // convert Krutidev string cells; mode 'auto' = cells that look like Krutidev, 'cols' = given columns
+  function krutiCells(wb, cols, mode, names) {
+    let n = 0;
+    for (const nm of names || wb.SheetNames) {
+      const ws = wb.Sheets[nm]; if (!ws) continue;
+      for (const ref in ws) {
+        if (ref[0] === '!') continue; const cell = ws[ref]; if (cell.t !== 's' || typeof cell.v !== 'string') continue;
+        const col = ref.replace(/\d+$/, '');
+        const go = mode === 'cols' ? (!cols.length || cols.includes(col)) && !/[ऀ-ॿ]/.test(cell.v) : Kruti.looksKruti(cell.v);
+        if (go) { cell.v = Kruti.toUnicode(cell.v); delete cell.h; delete cell.w; delete cell.r; n++; }
+      }
+    }
+    return n;
   }
 
   function renderSheet() {
@@ -109,7 +126,9 @@
   window.addEventListener('resize', () => { if (!$('#office').hidden) fitSlides(); });
 
   /* ---------- Krutidev inside .docx ---------- */
-  async function krutiDocx(buf, convert) {
+  // mode: 'auto' (Kruti fonts + text that looks like Krutidev), 'all' (all non-Hindi text), 'off', 'toKruti' (Unicode Hindi -> Krutidev)
+  async function krutiDocx(buf, mode) {
+    if (mode === true) mode = 'auto'; if (mode === false) mode = 'off';
     const zip = await JSZip.loadAsync(buf);
     const styles = zip.file('word/styles.xml') ? xmlDoc(await zip.file('word/styles.xml').async('string')) : null;
     const styleFont = {}; let defFont = '';
@@ -122,32 +141,40 @@
       }
     }
     const sf = id => { let n = 0; while (id && styleFont[id] && n++ < 10) { if (styleFont[id].f) return styleFont[id].f; id = styleFont[id].b; } return ''; };
+    const DEV = /[ऀ-ॿ]/;
     let found = 0, count = 0;
     const parts = Object.keys(zip.files).filter(p => /^word\/(document|header\d*|footer\d*|footnotes|endnotes)\.xml$/.test(p));
     for (const p of parts) {
       const d = xmlDoc(await zip.file(p).async('string'));
       let changed = false;
+      const setFont = (r, rPr, rf, name) => { let f2 = rf; if (!f2) { let pr = rPr; if (!pr) { pr = d.createElementNS(r.namespaceURI, 'w:rPr'); r.insertBefore(pr, r.firstChild); } f2 = d.createElementNS(r.namespaceURI, 'w:rFonts'); pr.insertBefore(f2, pr.firstChild); } ['w:ascii', 'w:hAnsi', 'w:cs'].forEach(a => f2.setAttribute(a, name)); };
       for (const para of [...d.getElementsByTagName('w:p')]) {
         const ps = deep(kid(para, 'w:pPr'), 'w:pStyle'); const pFont = sf(ps && ps.getAttribute('w:val')) || defFont;
+        const runs = kids(para, 'w:r').concat(kids(para, 'w:hyperlink').flatMap(h => kids(h, 'w:r')));
+        const ptext = runs.map(r => kids(r, 'w:t').map(t => t.textContent).join('')).join('');
+        const pAuto = mode === 'auto' && Kruti.looksKruti(ptext);
         let prev = null;
-        for (const r of kids(para, 'w:r').concat(kids(para, 'w:hyperlink').flatMap(h => kids(h, 'w:r')))) {
+        for (const r of runs) {
           const rPr = kid(r, 'w:rPr'); const rf = rPr && kid(rPr, 'w:rFonts'); const rs = rPr && kid(rPr, 'w:rStyle');
           const font = (rf && (rf.getAttribute('w:ascii') || rf.getAttribute('w:hAnsi'))) || sf(rs && rs.getAttribute('w:val')) || pFont;
-          const ts = kids(r, 'w:t');
-          if (!Kruti.isKrutiFont(font) || !ts.length) { prev = null; continue; }
-          found++;
-          if (!convert) continue;
+          const ts = kids(r, 'w:t'); if (!ts.length) { prev = null; continue; }
           const txt = ts.map(t => t.textContent).join('');
-          if (prev && !/\s$/.test(prev.t.textContent)) { prev.raw += txt; prev.t.textContent = Kruti.toUnicode(prev.raw); ts.forEach(t => t.textContent = ''); }
+          if (mode === 'toKruti') {
+            if (DEV.test(txt)) { ts.forEach((t, k) => { t.textContent = k ? '' : Kruti.fromUnicode(txt); }); ts[0].setAttribute('xml:space', 'preserve'); setFont(r, rPr, rf, 'Kruti Dev 010'); count++; changed = true; }
+            continue;
+          }
+          const fontK = Kruti.isKrutiFont(font); if (fontK) found++;
+          const conv = mode !== 'off' && !DEV.test(txt) && txt.trim() && (fontK || mode === 'all' || (pAuto && (txt.replace(/\s/g, '').length < 6 || Kruti.looksKruti(txt))));
+          if (!conv) { prev = null; continue; }
+          if (prev && !/\s$/.test(prev.raw)) { prev.raw += txt; prev.t.textContent = Kruti.toUnicode(prev.raw); ts.forEach(t => t.textContent = ''); }
           else { ts.forEach((t, k) => { t.textContent = k ? '' : Kruti.toUnicode(txt); }); prev = { t: ts[0], raw: txt }; ts[0].setAttribute('xml:space', 'preserve'); }
-          let f2 = rf; if (!f2) { let pr = rPr; if (!pr) { pr = d.createElementNS(r.namespaceURI, 'w:rPr'); r.insertBefore(pr, r.firstChild); } f2 = d.createElementNS(r.namespaceURI, 'w:rFonts'); pr.insertBefore(f2, pr.firstChild); }
-          ['w:ascii', 'w:hAnsi', 'w:cs'].forEach(a => f2.setAttribute(a, 'Mangal'));
+          setFont(r, rPr, rf, 'Mangal');
           count++; changed = true;
         }
       }
       if (changed) zip.file(p, new XMLSerializer().serializeToString(d));
     }
-    const out = convert && count ? await zip.generateAsync({ type: 'arraybuffer' }) : buf;
+    const out = count ? await zip.generateAsync({ type: 'arraybuffer' }) : buf;
     return { buf: out, found, count };
   }
 
@@ -257,7 +284,7 @@
   }
 
   /* ---------- PPTX rendering ---------- */
-  async function renderPptx(buf, view, kruti) {
+  async function renderPptx(buf, view, kruti) { const kmode = kruti;
     const zip = await JSZip.loadAsync(buf);
     const cache = {};
     const xml = async p => { if (p in cache) return cache[p]; const f = zip.file(p); return (cache[p] = f ? xmlDoc(await f.async('string')) : null); };
@@ -325,7 +352,7 @@
             const tx = kid(el, 'p:txBody');
             const phType = ph ? (ph.getAttribute('type') || 'body') : '';
             const isTitle = /title|ctrTitle/i.test(phType);
-            out += `<div class="sp" style="${st}">${tx ? textBody(tx, { k, color, kruti, defSz: l => defSz(isTitle ? 'p:titleStyle' : (ph ? 'p:bodyStyle' : 'p:otherStyle'), l), bullets: !!ph && !isTitle && !/subTitle|sldNum|dt|ftr/.test(phType) }) : ''}</div>`;
+            out += `<div class="sp" style="${st}">${tx ? textBody(tx, { k, color, kmode, defSz: l => defSz(isTitle ? 'p:titleStyle' : (ph ? 'p:bodyStyle' : 'p:otherStyle'), l), bullets: !!ph && !isTitle && !/subTitle|sldNum|dt|ftr/.test(phType) }) : ''}</div>`;
           } else if (el.nodeName === 'p:pic') {
             const x = deep(kid(el, 'p:spPr'), 'a:xfrm'); const box = x && place(x, tf, k); if (!box) continue;
             const blip = deep(el, 'a:blip'); const id = blip && (blip.getAttribute('r:embed'));
@@ -333,7 +360,7 @@
             if (src) out += `<img src="${src}" style="${box.css}object-fit:fill" alt="">`;
           } else if (el.nodeName === 'p:graphicFrame') {
             const x = kid(el, 'p:xfrm'); const box = x && place(x, tf, k); const tbl = deep(el, 'a:tbl'); if (!box || !tbl) continue;
-            const rows = kids(tbl, 'a:tr').map(tr => '<tr>' + kids(tr, 'a:tc').map(tc => { const t = kid(tc, 'a:txBody'); return '<td>' + (t ? textBody(t, { k, color, kruti, defSz: () => 18 }) : '') + '</td>'; }).join('') + '</tr>').join('');
+            const rows = kids(tbl, 'a:tr').map(tr => '<tr>' + kids(tr, 'a:tc').map(tc => { const t = kid(tc, 'a:txBody'); return '<td>' + (t ? textBody(t, { k, color, kmode, defSz: () => 18 }) : '') + '</td>'; }).join('') + '</tr>').join('');
             out += `<table style="${box.css}height:auto">${rows}</table>`;
           }
         }
@@ -390,12 +417,14 @@
       const al = { ctr: 'center', r: 'right', just: 'justify' }[pPr && pPr.getAttribute('algn')] || 'left';
       const defR = pPr && kid(pPr, 'a:defRPr');
       let line = '', plain = '';
+      const praw = [...p.children].filter(r => r.nodeName === 'a:r' || r.nodeName === 'a:fld').map(r => { const t = kid(r, 'a:t'); return t ? t.textContent : ''; }).join('');
+      const pAuto = o.kmode === 'auto' && Kruti.looksKruti(praw);
       for (const r of p.children) {
         if (r.nodeName === 'a:br') { line += '<br>'; continue; }
         if (r.nodeName !== 'a:r' && r.nodeName !== 'a:fld') continue;
         const rp = kid(r, 'a:rPr'); const t = kid(r, 'a:t'); let txt = t ? t.textContent : '';
         const face = ((rp && (kid(rp, 'a:latin') || kid(rp, 'a:cs'))) || {}).getAttribute?.('typeface') || '';
-        if (o.kruti && Kruti.isKrutiFont(face)) txt = Kruti.toUnicode(txt);
+        if (o.kmode && o.kmode !== 'off' && txt.trim() && !/[\u0900-\u097F]/.test(txt) && (Kruti.isKrutiFont(face) || o.kmode === 'all' || pAuto)) { txt = Kruti.toUnicode(txt); O.kcount++; }
         plain += txt;
         const szv = (rp && rp.getAttribute('sz')) || (defR && defR.getAttribute('sz'));
         const pt = (szv ? szv / 100 : o.defSz(lvl)) * fs;
@@ -510,25 +539,36 @@
   function wire() {
     const U = window.U;
     $('#oBack').onclick = () => U.show('home');
-    $('#oKruti').onclick = async () => {
-      if (O.kind === 'sheet') {
-        await U.need('xlsx');
-        U.openSheet(T('Convert Krutidev cells', 'कृतिदेव सेल बदलें'), `<p class="hint">${T('Spreadsheets don\'t keep reliable font names, so choose which columns hold Krutidev text. English text in those columns would be changed too.','स्प्रेडशीट में फ़ॉन्ट नाम भरोसेमंद नहीं होते, इसलिए कृतिदेव वाले कॉलम चुनें। उन कॉलम का English पाठ भी बदल जाएगा।')}</p>
-          <label class="fld">${T('Columns (e.g. B, C, F) — leave blank for every column','कॉलम (जैसे B, C, F) — सभी कॉलम के लिए खाली छोड़ें')}<input id="kcCols" placeholder="B, C"></label>
-          <label class="chk"><input type="checkbox" id="kcAll"> ${T('All sheets','सभी शीट')}</label>`, [
-          { label: T('Cancel', 'रद्द करें') },
-          { label: T('Convert', 'बदलें'), primary: true, on: () => {
-            collectSheet();
-            const cols = $('#kcCols').value.toUpperCase().split(/[\s,]+/).filter(Boolean);
-            const names = $('#kcAll').checked ? O.wb.SheetNames : [O.wb.SheetNames[O.sheet]];
-            let n = 0;
-            for (const nm of names) { const ws = O.wb.Sheets[nm]; for (const ref in ws) { if (ref[0] === '!') continue; const cell = ws[ref]; const col = ref.replace(/\d+$/, ''); if (cell.t === 's' && (!cols.length || cols.includes(col))) { cell.v = Kruti.toUnicode(cell.v); delete cell.h; delete cell.w; n++; } } }
-            O.kruti = true; renderSheet(); $('#oSaveSrc').hidden = false; U.toast(n + ' cells converted to Unicode');
-          } }]);
-        return;
-      }
-      O.kruti = !O.kruti; U.busy(T('Updating…', 'अपडेट हो रहा है…')); try { await render(); } finally { U.done(); }
+    $('#oKruti').onclick = () => {
+      const isSheet = O.kind === 'sheet', isDocx = O.kind === 'docx';
+      const sh = U.openSheet(T('Krutidev → Hindi', 'कृतिदेव → हिंदी'), `<p>${O.kcount ? T(`Krutidev text found and shown in Hindi: <b>${O.kcount}</b> places.`, `कृतिदेव पाठ मिला और हिंदी में दिखाया गया: <b>${O.kcount}</b> स्थान।`) : T('No Krutidev text was detected automatically.', 'कृतिदेव पाठ स्वतः नहीं मिला।')}</p>
+        <div class="seg" id="kmSeg"><button data-v="auto">${T('Auto', 'स्वतः')}</button><button data-v="all">${isSheet ? T('Choose columns', 'कॉलम चुनें') : T('All text', 'पूरा पाठ')}</button><button data-v="off">${T('Off', 'बंद')}</button></div>
+        <p class="hint">${T('Auto converts text set in Kruti Dev / DevLys fonts and text that looks like Krutidev, so English stays as it is. “All text” converts everything (use it when Hindi still looks like English letters).', 'स्वतः: Kruti Dev / DevLys फ़ॉन्ट वाला और कृतिदेव जैसा दिखने वाला पाठ बदलता है, अंग्रेज़ी वैसी ही रहती है। “पूरा पाठ”: सब बदलता है (जब हिंदी अब भी अंग्रेज़ी अक्षरों जैसी दिखे)।')}</p>
+        <div class="pactions">${O.kcount ? `<button class="btn" id="kmSave">${isDocx ? T('Save as Hindi (Unicode) .docx', 'हिंदी (यूनिकोड) .docx सहेजें') : isSheet ? T('Save converted file', 'बदली हुई फ़ाइल सहेजें') : T('Save Hindi text', 'हिंदी पाठ सहेजें')}</button>` : ''}${isDocx ? `<button class="btn" id="kmToK">${T('Save as Krutidev .docx (for offices using Kruti Dev)', 'कृतिदेव .docx सहेजें (Kruti Dev वाले कार्यालयों के लिए)')}</button>` : ''}</div>`, [{ label: T('Done', 'हो गया'), primary: true }]);
+      const mark = () => $$('#kmSeg button').forEach(b => b.classList.toggle('on', b.dataset.v === O.kmode)); mark();
+      $('#kmSeg', sh).onclick = async e => {
+        const b = e.target.closest('[data-v]'); if (!b) return; const v = b.dataset.v;
+        if (isSheet && v === 'all') { U.closeSheet(); return columnsSheet(); }
+        O.kmode = v; mark(); if (isSheet) O.wb = null;
+        U.busy(T('Updating…', 'अपडेट हो रहा है…')); try { await render(); } finally { U.done(); }
+        U.closeSheet();
+      };
+      const sv = $('#kmSave', sh); if (sv) sv.onclick = () => { U.closeSheet(); $('#oSaveSrc').click(); };
+      const tk = $('#kmToK', sh); if (tk) tk.onclick = async () => { U.closeSheet(); U.busy(T('Converting…', 'बदला जा रहा है…')); try { const r = await krutiDocx(O.buf, 'toKruti'); U.done(); if (!r.count) { U.toast(T('No Unicode Hindi text found to convert', 'बदलने के लिए यूनिकोड हिंदी पाठ नहीं मिला')); return; } U.saveFile(O.name.replace(/\.[^.]+$/, '') + '_krutidev.docx', new Blob([r.buf])); } catch (e2) { U.err(e2); } };
     };
+    function columnsSheet() {
+      U.openSheet(T('Convert Krutidev cells', 'कृतिदेव सेल बदलें'), `<p class="hint">${T('Choose the columns that hold Krutidev text. English text in those columns would be changed too.', 'कृतिदेव पाठ वाले कॉलम चुनें। उन कॉलम का English पाठ भी बदल जाएगा।')}</p>
+        <label class="fld">${T('Columns (e.g. B, C, F) — leave blank for every column','कॉलम (जैसे B, C, F) — सभी कॉलम के लिए खाली छोड़ें')}<input id="kcCols" placeholder="B, C"></label>
+        <label class="chk"><input type="checkbox" id="kcAll"> ${T('All sheets','सभी शीट')}</label>`, [
+        { label: T('Cancel', 'रद्द करें') },
+        { label: T('Convert', 'बदलें'), primary: true, on: () => {
+          collectSheet();
+          const cols = $('#kcCols').value.toUpperCase().split(/[\s,]+/).filter(Boolean);
+          const n = krutiCells(O.wb, cols, 'cols', $('#kcAll').checked ? O.wb.SheetNames : [O.wb.SheetNames[O.sheet]]);
+          O.kcount += n; O.kmode = 'all'; renderSheet(); $('#oSaveSrc').hidden = false; $('#oKruti').classList.add('primary');
+          U.toast(n + ' ' + T('cells converted to Hindi', 'सेल हिंदी में बदले गए'));
+        } }]);
+    }
     $('#oEdit').onclick = async () => {
       if (O.kind === 'sheet') { collectSheet(); O.editing = !O.editing; renderSheet(); $('#oSaveSrc').hidden = false; }
       else { const d = $('#docView .docpage'); if (!d) return; O.editing = d.contentEditable !== 'true'; d.contentEditable = O.editing ? 'true' : 'false'; if (O.editing) d.focus(); U.toast(O.editing ? 'Edit the text directly, then tap To PDF' : 'Editing off'); }
@@ -540,23 +580,23 @@
     };
     $('#oSaveSrc').onclick = async () => {
       const base = O.name.replace(/\.[^.]+$/, '');
-      if (O.kind === 'docx') { await U.saveFile(base + '_unicode.docx', new Blob([O.converted.buf])); return; }
+      if (O.kind === 'docx') { U.saveFile(base + (O.kcount ? '_hindi' : '') + '.docx', new Blob([O.converted.buf])); return; }
       if (O.kind === 'sheet') {
         collectSheet();
         const bt = O.ext === 'csv' ? 'csv' : O.ext === 'ods' ? 'ods' : 'xlsx';
         const out = XLSX.write(O.wb, { bookType: bt, type: 'array' });
-        await U.saveFile(base + (O.kruti ? '_unicode' : '_edited') + '.' + bt, new Blob([out]));
+        U.saveFile(base + (O.kcount ? '_hindi' : '_edited') + '.' + bt, new Blob([out]));
+        return;
       }
+      U.saveFile(base + '_hindi.txt', new Blob([$('#docView').innerText], { type: 'text/plain' }));
     };
     $('#oPdf').onclick = async () => {
       try {
         const bytes = await toPdf();
-        U.openSheet(T('Converted to PDF', 'PDF में बदला गया'), `<p>${esc(O.name)} is now a ${((bytes.length) / 1024 / 1024).toFixed(2)} MB PDF. Pages are kept as they look on screen.</p>`, [
-          { label: T('Save PDF', 'PDF सहेजें'), on: () => U.saveFile(O.name.replace(/\.[^.]+$/, '') + '.pdf', new Blob([bytes])) },
-          { label: T('Open in editor', 'एडिटर में खोलें'), primary: true, on: () => U.openPdf(bytes, O.name.replace(/\.[^.]+$/, '') + '.pdf') }]);
+        U.saveFile(O.name.replace(/\.[^.]+$/, '') + '.pdf', new Blob([bytes], { type: 'application/pdf' }), { openPdf: true });
       } catch (e) { U.done(); U.err(e); }
     };
   }
 
-  window.Office = { open, wire, toPdf, docText, pptText, rtfText, krutiDocx: b => krutiDocx(b, true) };
+  window.Office = { open, wire, toPdf, docText, pptText, rtfText, krutiDocx: (b, m) => krutiDocx(b, m || 'auto') };
 })();

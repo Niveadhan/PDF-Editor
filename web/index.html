@@ -56,6 +56,9 @@
     <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12"/></symbol>
     <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></symbol>
     <symbol id="i-dup" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12"/><path d="M4 16V4h12M14 11v6M11 14h6"/></symbol>
+    <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+    <symbol id="i-cursor" viewBox="0 0 24 24"><path d="M9 4h6M9 20h6M12 4v16"/></symbol>
+    <symbol id="i-share" viewBox="0 0 24 24"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.3 10.8l7.4-4.4M8.3 13.2l7.4 4.4"/></symbol>
     <symbol id="i-check" viewBox="0 0 24 24"><path d="M4 12l5 5L20 6"/></symbol>
   </defs>
 </svg>
@@ -68,7 +71,7 @@
   </header>
   <div class="hero band">
     <label class="drop" id="drop">
-      <input type="file" id="fileIn" accept=".pdf,.doc,.docx,.dot,.dotx,.odt,.rtf,.txt,.xls,.xlsx,.xlsm,.xlsb,.ods,.csv,.ppt,.pptx,.pps,.ppsx,.odp,image/*" hidden>
+      <input type="file" id="fileIn" multiple accept=".pdf,.doc,.docx,.dot,.dotx,.odt,.rtf,.txt,.xls,.xlsx,.xlsm,.xlsb,.ods,.csv,.ppt,.pptx,.pps,.ppsx,.odp,image/*" hidden>
       <div class="sheetpic" aria-hidden="true">
         <div class="pg p1"><i></i><i></i><i class="s"></i><i></i><b>सत्यापित</b></div>
         <div class="pg p2"><i></i><i class="s"></i><i></i><i></i><em></em></div>
@@ -76,7 +79,7 @@
       <div class="dtext">
         <h1 data-hi="PDF, Word, Excel या PowerPoint फ़ाइल खोलें">Open a PDF, Word, Excel or PowerPoint file</h1>
         <p data-hi="यहाँ टैप करें या फ़ाइल डालें। संपादन, हस्ताक्षर, रूपांतरण और सुरक्षा — सब कुछ आपके डिवाइस पर, कुछ भी अपलोड नहीं होता। हिंदी यूनिकोड और कृतिदेव दोनों समर्थित।">Tap here or drop a file. Edit, sign, convert and protect — everything runs on your device, nothing is uploaded. Hindi Unicode and Krutidev both supported.</p>
-        <span class="btn primary big" data-hi="फ़ाइल चुनें">Choose file</span>
+        <span class="pactions"><span class="btn primary big" data-hi="फ़ाइलें चुनें">Choose files</span><button type="button" class="btn big scanbtn" id="heroScan"><svg><use href="#i-camera"/></svg><span data-hi="स्कैन करें">Scan</span></button></span>
       </div>
     </label>
   </div>
@@ -90,12 +93,13 @@
     <button class="ib" id="eBack" title="Home / होम"><svg><use href="#i-back"/></svg></button>
     <div class="fname"><b id="eName">document.pdf</b><small id="ePageInfo">1 / 1</small></div>
     <button class="ib" id="eUndo" title="Undo"><svg><use href="#i-undo"/></svg></button>
-    <button class="ib" id="eRedo" title="Redo"><svg><use href="#i-redo"/></svg></button>
+    <button class="ib hide-xs" id="eRedo" title="Redo"><svg><use href="#i-redo"/></svg></button>
     <button class="ib hide-sm" id="eZoomOut" title="Zoom out"><svg><use href="#i-minus"/></svg></button>
     <button class="ib hide-sm" id="eZoomIn" title="Zoom in"><svg><use href="#i-plus"/></svg></button>
     <button class="ib" id="eSearch" title="Search"><svg><use href="#i-search"/></svg></button>
     <button class="ib" id="ePages" title="Pages"><svg><use href="#i-pages"/></svg></button>
     <button class="ib" id="eMore" title="All tools"><svg><use href="#i-more"/></svg></button>
+    <button class="ib" id="eShare" title="Share / शेयर"><svg><use href="#i-share"/></svg></button>
     <button class="btn primary" id="eSave"><svg><use href="#i-save"/></svg><span class="hide-xs" data-hi="सहेजें">Save</span></button>
   </header>
   <div class="searchbar" id="searchBar" hidden>
@@ -116,7 +120,7 @@
   <header class="ebar">
     <button class="ib" id="oBack" title="Home / होम"><svg><use href="#i-back"/></svg></button>
     <div class="fname"><b id="oName">file</b><small id="oInfo"></small></div>
-    <button class="btn" id="oKruti" title="Convert Krutidev text to Unicode"><svg><use href="#i-hindi"/></svg><span class="hide-xs">Kruti→Unicode</span></button>
+    <button class="btn" id="oKruti" title="Krutidev → Hindi / कृतिदेव → हिंदी"><svg><use href="#i-hindi"/></svg><span class="hide-xs" data-hi="कृतिदेव → हिंदी">Krutidev → Hindi</span></button>
     <button class="btn" id="oEdit"><svg><use href="#i-edit"/></svg><span class="hide-xs" data-hi="संपादन">Edit</span></button>
     <button class="ib" id="oCopy" title="Copy all text"><svg><use href="#i-copy"/></svg></button>
     <button class="btn" id="oSaveSrc" hidden><svg><use href="#i-save"/></svg><span class="hide-xs" id="oSaveSrcLbl">Save</span></button>
@@ -135,6 +139,7 @@
 <script src="lib/pdf-lib.min.js"></script>
 <script src="js/kruti.js"></script>
 <script src="js/office.js"></script>
+<script src="js/scanner.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

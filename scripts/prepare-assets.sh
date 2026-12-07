@@ -4,6 +4,17 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d)"
 OUT="$ROOT/app/src/main/assets/www"
+
+# Apply update patches (sent as small diffs), then save the updated sources back to the repository.
+if ls "$ROOT"/patches/*.patch >/dev/null 2>&1; then
+  cd "$ROOT"
+  for p in patches/*.patch; do git apply --whitespace=nowarn "$p"; echo "Applied $p"; done
+  git rm -q -r patches
+  git add -A web app scripts
+  if git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Apply update patches [skip ci]"; then
+    git push -q || echo "Note: could not save the applied update back to the repository (the build continues)."
+  fi
+fi
 cd "$WORK"
 npm init -y >/dev/null
 npm install --no-audit --no-fund \
